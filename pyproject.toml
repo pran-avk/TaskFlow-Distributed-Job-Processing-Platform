@@ -17,20 +17,3 @@ dependencies = [
     "redis>=8.1.0",
     "sqlalchemy>=2.1.6",
 ]
-
-[project.optional-dependencies]
-load = [
-    "locust>=2.47.0",
-]
-
-[dependency-groups]
-dev = [
-    "fakeredis>=2.40.0",
-    "pytest>=9.2.0",
-]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
-addopts = "-q"
-filterwarnings = ["ignore::DeprecationWarning"]

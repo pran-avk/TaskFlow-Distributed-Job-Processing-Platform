@@ -15,7 +15,6 @@ from jobs.api.jobs import router as jobs_router
 from ops.api import router as ops_router
 from ops.metrics import QueueStateCollector
 from taskqueue.redis_client import get_redis
-from tests import testuser
 from users.signup.api.auth import Router as signup_router
 from users.login.api.auth import router as login_router
 
@@ -85,7 +84,6 @@ async def unhandled_exception(request: Request, exc: Exception):
 
 app.include_router(signup_router)
 app.include_router(login_router)
-app.include_router(testuser.router)
 app.include_router(jobs_router)
 app.include_router(ops_router)
 app.mount("/ui", StaticFiles(directory=FRONTEND_DIR, html=True), name="ui")

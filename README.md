@@ -20,12 +20,10 @@ The project is about how a backend behaves under concurrency and failure, not ju
 10. [Security](#security)
 11. [Observability](#observability)
 12. [Configuration](#configuration)
-13. [Testing](#testing)
-14. [Performance and Recovery Results](#performance-and-recovery-results)
-15. [Project Structure](#project-structure)
-16. [Deployment](#deployment)
-17. [Design Trade-offs](#design-trade-offs)
-18. [Limitations and Future Work](#limitations-and-future-work)
+13. [Project Structure](#project-structure)
+14. [Deployment](#deployment)
+15. [Design Trade-offs](#design-trade-offs)
+16. [Limitations and Future Work](#limitations-and-future-work)
 
 ---
 
@@ -164,12 +162,6 @@ uv run python -m workers.runner            # worker (start as many as you like)
 ### Try it
 
 Open **http://localhost:8000/ui**, create an account, and submit a job from the **New job** form. The jobs table refreshes every 2 seconds, so you can watch the status move from `PENDING` to `SUCCEEDED`. Click a job to see its result and every attempt, or to cancel or retry it.
-
-To load a mix of sample jobs, including ones that retry and succeed, end up in dead-letter, or fail permanently:
-
-```bash
-uv run python scripts/create_test_jobs.py
-```
 
 ---
 
@@ -428,8 +420,6 @@ On `SIGTERM` a worker stops claiming, finishes in-flight jobs within `WORKER_SHU
 | Message lost (Redis restart, eviction) | `QUEUED` longer than `QUEUED_REDISPATCH_AFTER_SECONDS` with no pending event | New outbox event → re-dispatched |
 | Outbox growth | Published events older than `OUTBOX_RETENTION_DAYS` | Deleted hourly |
 
-Each of these scenarios has a regression test in `tests/reliability/`.
-
 ---
 
 ## Database Schema
@@ -539,76 +529,6 @@ All settings come from environment variables or `.env` (see `.env.example`).
 
 ---
 
-## Testing
-
-```bash
-uv sync
-uv run python -m pytest
-```
-
-By default the suite uses a temporary SQLite database and an in-memory Redis, so no services are needed. To run the same tests against real infrastructure:
-
-```bash
-TEST_DATABASE_URL=postgresql+psycopg://taskflow:taskflow@localhost:5432/taskflow \
-TEST_REDIS_URL=redis://localhost:6379/0 \
-uv run python -m pytest
-```
-
-There are **121 tests**, and they pass on both SQLite and PostgreSQL 16.
-
-| Suite | Covers |
-|---|---|
-| `tests/unit` | State transitions, backoff and jitter, retry/dead-letter decisions, failure classification, handler registry and payload validation, priority queues and weighting, log sanitization |
-| `tests/integration` | Dashboard assets and security headers, job-type schemas, auth (expired, invalid and wrong-type tokens; refresh), tenant isolation, submission validation, size and rate limits, idempotency, pagination and filters, end-to-end execution of every handler, retries, dead-letter, manual retry, scheduling, priority routing, cancellation (pending, queued, running), timeouts, health/metrics/stats/workers endpoints, rollback on database failure |
-| `tests/reliability` | 150 simultaneous requests without deadlock, liveness under saturation, duplicate queue messages, repeated dispatch, Redis down during dispatch and during submission, PostgreSQL down during claim, expired leases and fencing of stale workers, dead-worker message recovery, lost Redis messages, concurrent claims, concurrent retries, concurrent duplicate submissions, graceful shutdown inside and beyond the grace period |
-| `tests/load` | Locust workload (`uv sync --extra load`, then `uv run locust -f tests/load/locustfile.py --host http://localhost:8000`) |
-
-**CI** (`.github/workflows/ci.yml`) runs the suite on SQLite and on PostgreSQL + Redis service containers. It also checks that migrations apply, roll back and match the models (`alembic check`), builds both Docker images and validates the Compose file.
-
----
-
-## Performance and Recovery Results
-
-Measured with `scripts/benchmark.py`, with every component running as a separate OS process:
-
-| Setting | Value |
-|---|---|
-| Machine | Windows 11, Intel Core (Raptor Lake), single host |
-| Database | PostgreSQL 16.2 (local), psycopg pure-Python driver |
-| Queue | Python Redis emulator (`fakeredis` TCP server), not real Redis |
-| Topology | 1 API, 1 dispatcher, 1 scheduler, 2 workers × 4 slots |
-| Workload | 1,000 `simulated_work` jobs of 50 ms, 20 concurrent clients |
-
-| Metric | Run 1 | Run 2 |
-|---|---|---|
-| Submission errors | 0 | 0 |
-| Submission throughput | 214 jobs/s | 199 jobs/s |
-| Submit latency p50 / p95 / p99 | 90 / 126 / 157 ms | 96 / 136 / 194 ms |
-| Completion throughput | 106 jobs/s | 110 jobs/s |
-| Queue wait p50 / p95 | 1.89 / 2.30 s | 1.91 / 2.26 s |
-| Jobs succeeded | 1,000 / 1,000 | 1,000 / 1,000 |
-
-Eight slots running 50 ms jobs can complete at most 160 jobs/s. The measured ≈108/s (about 68% of that) is limited by per-job database round trips through the pure-Python driver and by the Python Redis emulator. Submissions arrived about twice as fast as they were processed, so queue wait grew to around 2 s by the end of the burst. Real Redis and the compiled psycopg driver should do better.
-
-**Crash recovery.** A worker was hard-killed (no graceful shutdown) while running a 4 s job, with `WORKER_LEASE_SECONDS=6`:
-
-| Step | Result |
-|---|---|
-| Attempt 1 | `LOST` (`LeaseExpired`), recorded by the scheduler |
-| Attempt 2 | `SUCCEEDED` on the surviving worker |
-| Kill to success | 11.0 s (≈ 6 s lease + backoff + 4 s re-run) |
-| Dead worker | Removed from the registry; its in-flight message requeued |
-
-Recovery time is dominated by `WORKER_LEASE_SECONDS`, which trades recovery speed against tolerance for slow heartbeats.
-
-Reproduce against the Compose stack:
-
-```bash
-uv run python scripts/benchmark.py --base-url http://localhost:8000 --jobs 1000 --concurrency 20 --duration-ms 50
-```
-
----
-
 ## Project Structure
 
 ```text
@@ -648,8 +568,6 @@ uv run python scripts/benchmark.py --base-url http://localhost:8000 --jobs 1000 
 │   ├── api.py                     # Health, queue stats, workers, metrics endpoints
 │   └── metrics.py                 # Prometheus metric definitions
 ├── alembic/                       # Migrations
-├── tests/                         # unit, integration, reliability, load
-├── scripts/                       # benchmark.py, create_test_jobs.py
 ├── monitoring/                    # prometheus.yml, alerts.yml, Grafana provisioning + dashboard
 ├── Dockerfile                     # API / dispatcher / scheduler image
 ├── docker/worker.Dockerfile       # Worker image
